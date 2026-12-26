@@ -5,11 +5,38 @@
    ========================================================= */
 const CONFIG = { whatsappNumber: "919769297979" };
 
+/* The page shows itself without this file (see the small script in each <head>). If we arrive late, take over quietly. */
+if (!document.documentElement.classList.contains("js")) document.documentElement.classList.add("js", "no-intro");
+
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
 const wide = matchMedia("(min-width: 961px)");
 const EASE = "cubic-bezier(.2,.7,.1,1)";
 const waLink = text => (CONFIG.whatsappNumber ? "https://wa.me/" + CONFIG.whatsappNumber : "https://wa.me/") + "?text=" + encodeURIComponent(text);
+
+/* Pause / play button for anything that moves on its own */
+function pauseButton(what, onChange){
+  const b = document.createElement("button");
+  let paused = false;
+  const draw = () => {
+    b.setAttribute("aria-label", (paused ? "Play " : "Pause ") + what);
+    b.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${paused ? "M8 5v14l11-7z" : "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"}"/></svg>`;
+  };
+  b.type = "button"; b.className = "pause";
+  b.addEventListener("click", () => { paused = !paused; draw(); onChange(paused); });
+  draw();
+  return b;
+}
+
+/* Tells fn when a mouse is over el, or the keyboard is inside it. A tap counts as neither, so it can't leave things paused. */
+function onAttention(el, fn){
+  let over = false, keys = false;
+  const tell = () => fn(over || keys);
+  el.addEventListener("pointerenter", e => { if (e.pointerType === "mouse"){ over = true; tell(); } });
+  el.addEventListener("pointerleave", () => { over = false; tell(); });
+  el.addEventListener("focusin", e => { keys = e.target.matches(":focus-visible"); tell(); });
+  el.addEventListener("focusout", () => { keys = false; tell(); });
+}
 
 /* WhatsApp links */
 document.querySelectorAll(".js-wa").forEach(a => {
@@ -33,14 +60,18 @@ document.querySelectorAll("main img:not(.slide)").forEach(img => {
 /* Mobile menu */
 const menuBtn = document.querySelector(".menu-btn");
 const menu = document.getElementById("mobile-menu");
+/* everything the open menu covers: out of reach for keyboards and screen readers until it closes */
+const behindMenu = [...document.body.children].filter(el => el !== menu && !el.contains(menuBtn) && !el.matches("script, dialog, .wa-float"));
 function setMenu(open){
+  if (open) menu.style.top = menuBtn.closest(".site-header").getBoundingClientRect().bottom + "px";
+  behindMenu.forEach(el => el.inert = open);
   menuBtn.setAttribute("aria-expanded", String(open));
   menu.hidden = !open;
   document.body.style.overflow = open ? "hidden" : "";
 }
 menuBtn.addEventListener("click", () => setMenu(menu.hidden));
 menu.addEventListener("click", e => { if (e.target.closest("a, button")) setMenu(false); });
-addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) setMenu(false); });
+addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden){ setMenu(false); menuBtn.focus(); } });
 addEventListener("resize", () => { if (innerWidth > 960 && !menu.hidden) setMenu(false); });
 
 /* =========================================================
@@ -79,7 +110,7 @@ function summaryRows(){
     ["When", [val("month") || "Flexible", val("duration")].filter(Boolean).join(", ")],
     ["Who", [val("who"), val("pace")].filter(Boolean).join(", ") || "Not set"],
     ["Handle", vals("extras").join(", ") || "Not set"],
-    ["Experiences", vals("what").join(", ") || "Open to ideas"]
+    ["Interests", vals("what").join(", ") || "Open to ideas"]
   ];
 }
 function showStep(n){
@@ -97,6 +128,7 @@ function showStep(n){
   bform.querySelector(".bm-body").scrollTop = 0;
 }
 function openWizard(opts = {}){
+  if (!menu.hidden){ setMenu(false); menuBtn.focus(); }
   if (opts.where) setRadio("where", opts.where);
   if (opts.detail) bform.detail.value = opts.detail;
   if (opts.duration) setRadio("duration", opts.duration);
@@ -209,20 +241,21 @@ document.querySelectorAll(".faq details").forEach(d => {
   const total = card.querySelector(".t-count");
   const n = quotes.length, pad = x => String(x).padStart(2, "0");
   total.lastChild.textContent = " / " + pad(n);
-  let i = 0, timer, hover = false;
+  const live = card.querySelector(".t-quotes"), auto = !reduceMotion && n > 1;
+  let i = 0, timer, hover = false, paused = false;
+  /* announce a review only when the visitor changes it, not on every automatic turn */
+  const sync = () => live.setAttribute("aria-live", auto && !paused && !hover ? "off" : "polite");
   function show(k){
     i = (k + n) % n;
     [quotes, names].forEach(list => list.forEach((el, j) => { el.classList.toggle("is-on", j === i); el.setAttribute("aria-hidden", String(j !== i)); }));
     count.textContent = pad(i + 1);
   }
-  const schedule = () => { clearTimeout(timer); if (!reduceMotion && n > 1) timer = setTimeout(() => { if (!hover && !document.hidden) show(i + 1); schedule(); }, 8000); };
+  const schedule = () => { clearTimeout(timer); if (auto && !paused) timer = setTimeout(() => { if (!hover && !document.hidden) show(i + 1); schedule(); }, 8000); };
   card.querySelector(".t-prev").addEventListener("click", () => { show(i - 1); schedule(); });
   card.querySelector(".t-next").addEventListener("click", () => { show(i + 1); schedule(); });
-  card.addEventListener("mouseenter", () => hover = true);
-  card.addEventListener("mouseleave", () => hover = false);
-  card.addEventListener("focusin", () => hover = true);
-  card.addEventListener("focusout", () => hover = false);
-  schedule();
+  onAttention(card, on => { hover = on; sync(); });
+  if (auto) card.querySelector(".t-nav").append(pauseButton("reviews", p => { paused = p; sync(); schedule(); }));
+  sync(); schedule();
 })();
 
 /* =========================================================
@@ -244,14 +277,14 @@ document.querySelectorAll(".faq details").forEach(d => {
   };
   fill(); addEventListener("resize", fill);
   if (reduceMotion) return;
-  let x = 0, v = 0, target = 42, last = performance.now(), visible = true;
-  loop.addEventListener("mouseenter", () => target = 0);
-  loop.addEventListener("mouseleave", () => target = 42);
+  let x = 0, v = 0, hover = false, paused = false, last = performance.now(), visible = true;
+  onAttention(loop, on => { hover = on; });
+  document.querySelector(".trusted__head")?.append(pauseButton("moving logos", p => { paused = p; }));
   if ("IntersectionObserver" in window) new IntersectionObserver(([en]) => { visible = en.isIntersecting; }).observe(loop);
   const tick = now => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (visible){
-      v += (target - v) * Math.min(1, dt * 4);
+      v += ((hover || paused ? 0 : 42) - v) * Math.min(1, dt * 4);
       const w = set.offsetWidth;
       x = w ? (x + v * dt) % w : 0;
       track.style.transform = "translate3d(" + (-x).toFixed(2) + "px,0,0)";
@@ -375,6 +408,7 @@ if (!reduceMotion && "IntersectionObserver" in window){
   document.querySelectorAll(".hero .dot, .hero .tag, .hero .leader, .dests .dot, .phero .dot").forEach(el => el.classList.add("on"));
   document.querySelectorAll("svg").forEach(s => s.pauseAnimations && s.pauseAnimations());
 }
+window.kipsonReady = true; /* content is being revealed; the <head> fallback can stand down */
 function countUp(el){
   const end = parseFloat(el.dataset.count), dec = +el.dataset.dec || 0, dur = 1700, t0 = performance.now() + 400;
   const tick = now => {
@@ -551,7 +585,8 @@ document.querySelectorAll("[data-filters]").forEach(bar => {
     let n = 0;
     items.forEach(it => { const show = key === "all" || it.dataset.tags.split(" ").includes(key); it.hidden = !show; if (show) n++; });
     groups.forEach(g => g.hidden = ![...g.querySelectorAll("[data-tags]")].some(it => !it.hidden));
-    if (status) status.textContent = n + " " + (n === 1 ? status.dataset.one : status.dataset.many);
+    /* data-label names the list without counting it, such as "India destinations" */
+    if (status) status.textContent = status.dataset.label ? bar.querySelector(`[data-filter="${key}"]`).textContent.trim() + " " + status.dataset.label : n + " " + (n === 1 ? status.dataset.one : status.dataset.many);
   };
   bar.addEventListener("click", e => { const b = e.target.closest("button"); if (b) apply(b.dataset.filter); });
   apply(bar.dataset.start || "all");

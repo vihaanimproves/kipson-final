@@ -109,30 +109,7 @@ document.getElementById("trip-sentence").addEventListener("submit", e => {
   e.preventDefault();
   const f = e.currentTarget, place = f.where.selectedOptions[0], length = f.duration.selectedOptions[0];
   if (place.dataset.page) location.href = place.dataset.page + "?nights=" + length.dataset.nights + "#build";
-  else openWizard({ step: 1, where: f.where.value || "Somewhere unfamiliar", duration: f.duration.value });
+  else openWizard({ step: 1, where: f.where.value || "Somewhere new", duration: f.duration.value });
 });
 /* The photo on a service card does the same as its arrow */
 document.querySelectorAll(".card__media").forEach(m => m.addEventListener("click", () => m.closest(".card").querySelector(".circle-btn").click()));
-
-/* =========================================================
-   MICE: each letter opens its own photo and details
-   ========================================================= */
-(() => {
-  const root = document.querySelector(".mf");
-  if (!root) return;
-  const tabs = [...root.querySelectorAll(".mf__tab")], panels = [...root.querySelectorAll(".mf__panel")], photos = [...root.querySelectorAll(".mf__photo figure")];
-  const go = (n, focus) => {
-    n = (n + tabs.length) % tabs.length;
-    tabs.forEach((t, i) => { t.setAttribute("aria-selected", String(i === n)); t.tabIndex = i === n ? 0 : -1; });
-    [panels, photos].forEach(list => list.forEach((el, i) => el.classList.toggle("is-on", i === n)));
-    root.style.setProperty("--i", n);
-    if (focus) tabs[n].focus();
-  };
-  tabs.forEach((t, i) => {
-    t.addEventListener("click", () => go(i));
-    t.addEventListener("keydown", e => {
-      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-      if (to !== undefined) { e.preventDefault(); go(to, true); }
-    });
-  });
-})();
